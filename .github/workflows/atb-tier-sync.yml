@@ -1,0 +1,93 @@
+# Runs the ATB tier sync every day from GitHub Actions. No Cloud Run or Cloud Scheduler needed.
+#
+# No secrets live in GitHub:
+#   - GitHub signs in to Google Cloud with Workload Identity Federation (no key file).
+#   - The script reads the Klaviyo key straight from Secret Manager at runtime.
+#
+# Repo variables (Settings > Secrets and variables > Actions > Variables; these are IDs, not secrets):
+#   GCP_WIF_PROVIDER   projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+#   GCP_SA             service account with Secret Accessor on klaviyo-api-key-bark-atb-tier-sync only
+#   ATB_DRY_RUN        "true" until the dry run looks right, then "false"
+
+name: ATB tier sync
+
+on:
+  schedule:
+    - cron: "30 12 * * *" # 12:30 UTC daily, about an hour after the BigQuery -> Klaviyo sync
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (write CSV only, send nothing to Klaviyo)"
+        type: boolean
+        default: true
+      mode:
+        description: "sync = write properties, cleanup = remove them"
+        type: choice
+        options: [sync, cleanup]
+        default: sync
+      test_profile_id:
+        description: "Only this Klaviyo profile ID (skips events). Leave blank for the real batch"
+        type: string
+        default: ""
+      test_subtotal:
+        description: "Subtotal to use for the test profile, e.g. 43.98"
+        type: string
+        default: ""
+      max_profiles:
+        description: "Limit how many profiles this run writes (0 = no limit)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: atb-tier-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install and test
+        run: |
+          pip install -q -r requirements.txt pytest
+          pytest -q test_tiers.py
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+
+      - name: Run sync
+        env:
+          KLAVIYO_API_KEY_SECRET: projects/jetset-customer-analytics/secrets/klaviyo-api-key-bark-atb-tier-sync/versions/latest
+          # Manual runs use the checkbox; scheduled runs use the ATB_DRY_RUN repo variable (default true).
+          # (inputs.dry_run is mapped to a string first so an unticked box isn't treated as "unset")
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run && 'true' || 'false') || (vars.ATB_DRY_RUN || 'true') }}
+          WRITE_MODE: bulk
+          DRY_RUN_CSV: dry_run_output.csv
+          # Blank on scheduled runs, so the daily run is always the full sync.
+          MODE: ${{ inputs.mode || 'sync' }}
+          TEST_PROFILE_ID: ${{ inputs.test_profile_id }}
+          TEST_SUBTOTAL: ${{ inputs.test_subtotal }}
+          MAX_PROFILES: ${{ inputs.max_profiles || '0' }}
+        run: python main.py
+
+      # Dry-run CSV contains Klaviyo profile IDs: kept 3 days, private repo only.
+      - name: Upload dry-run CSV
+        if: always() && hashFiles('dry_run_output.csv') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-${{ github.run_id }}
+          path: dry_run_output.csv
+          retention-days: 3
