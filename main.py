@@ -7,9 +7,9 @@ Daily job (run after the BigQuery -> Klaviyo sync, ~11:20 UTC):
   3. Work out tier, next tier and $ to next tier.
   4. Write them to each profile (bulk import job, or per-profile PATCH as a fallback).
 
-Config is all env vars (see README). The Klaviyo key is read from the
-KLAVIYO_API_KEY env var, which Cloud Run fills from Secret Manager, or fetched
-directly from Secret Manager if KLAVIYO_API_KEY_SECRET is set. Never hard-code it.
+Config is all env vars (see README). The Klaviyo key is fetched from Secret
+Manager at runtime via KLAVIYO_API_KEY_SECRET (how the GitHub Actions run works),
+or taken from KLAVIYO_API_KEY for local testing. Never hard-code it.
 """
 
 from __future__ import annotations
