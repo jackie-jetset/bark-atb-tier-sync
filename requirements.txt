@@ -1,0 +1,2 @@
+requests>=2.31
+google-cloud-secret-manager>=2.20  # only used when KLAVIYO_API_KEY_SECRET is set
