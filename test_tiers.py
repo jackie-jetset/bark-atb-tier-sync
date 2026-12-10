@@ -53,3 +53,20 @@ def test_properties_shape():
     assert "ATB Promo $ To Next Tier" not in props
     assert props["ATB Promo Add-On Subtotal"] == 37.0
     assert props["ATB Promo Updated At"] == "2026-12-10"
+
+
+def test_max_profiles_and_test_profile(monkeypatch):
+    from datetime import datetime, timezone
+    monkeypatch.setattr(main, "TEST_PROFILE_ID", "TESTPROFILE")
+    monkeypatch.setattr(main, "TEST_SUBTOTAL", "43.98")
+    rows = main.build_rows(None, datetime.now(timezone.utc), "2026-12-10", None)
+    assert rows == [("TESTPROFILE", main.to_properties(t(43.98), "2026-12-10"))]
+    assert rows[0][1]["ATB Promo Tier"] == 2
+
+
+def test_cleanup_dry_run_sends_nothing(monkeypatch):
+    class Boom:
+        def unset_properties(self, *a):
+            raise AssertionError("should not be called in dry run")
+    monkeypatch.setattr(main, "DRY_RUN", True)
+    assert main.cleanup(Boom(), ["A", "B"]) == 0

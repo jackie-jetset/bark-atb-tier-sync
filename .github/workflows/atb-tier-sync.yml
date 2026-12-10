@@ -20,6 +20,23 @@ on:
         description: "Dry run (write CSV only, send nothing to Klaviyo)"
         type: boolean
         default: true
+      mode:
+        description: "sync = write properties, cleanup = remove them"
+        type: choice
+        options: [sync, cleanup]
+        default: sync
+      test_profile_id:
+        description: "Only this Klaviyo profile ID (skips events). Leave blank for the real batch"
+        type: string
+        default: ""
+      test_subtotal:
+        description: "Subtotal to use for the test profile, e.g. 43.98"
+        type: string
+        default: ""
+      max_profiles:
+        description: "Limit how many profiles this run writes (0 = no limit)"
+        type: string
+        default: "0"
 
 permissions:
   contents: read
@@ -59,6 +76,11 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run && 'true' || 'false') || (vars.ATB_DRY_RUN || 'true') }}
           WRITE_MODE: bulk
           DRY_RUN_CSV: dry_run_output.csv
+          # Blank on scheduled runs, so the daily run is always the full sync.
+          MODE: ${{ inputs.mode || 'sync' }}
+          TEST_PROFILE_ID: ${{ inputs.test_profile_id }}
+          TEST_SUBTOTAL: ${{ inputs.test_subtotal }}
+          MAX_PROFILES: ${{ inputs.max_profiles || '0' }}
         run: python main.py
 
       # Dry-run CSV contains Klaviyo profile IDs: kept 3 days, private repo only.

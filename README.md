@@ -40,6 +40,20 @@ Klaviyo key scopes: Events = Read, Profiles = Full. Everything else = No Access.
 
 Note: GitHub scheduled runs can start a few minutes late at busy times. That's fine here because sends go out later in the day.
 
+## Rolling out safely (manual runs)
+
+Go to **Actions → ATB tier sync → Run workflow**:
+
+| Step | dry_run | mode | test_profile_id | test_subtotal | max_profiles |
+|---|---|---|---|---|---|
+| 1. Dry run on real batch | ✅ | sync | | | 0 |
+| 2. One test profile | ☐ | sync | `<profile id>` | 43.98 | |
+| 3. Small live batch | ☐ | sync | | | 100 |
+| 4. Full run | ☐ | sync | | | 0 |
+| Undo a batch | ☐ | cleanup | (same as the run) | | (same as the run) |
+
+Scheduled runs ignore these options and do the full sync, which stays a dry run until the `ATB_DRY_RUN` variable is `false`.
+
 ## Tests
 
 `pytest test_tiers.py`

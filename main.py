@@ -50,6 +50,12 @@ WRITE_MODE = os.getenv("WRITE_MODE", "bulk")  # bulk | patch
 DRY_RUN = os.getenv("DRY_RUN", "true").lower() == "true"
 DRY_RUN_CSV = os.getenv("DRY_RUN_CSV", "dry_run_output.csv")
 
+# Test / rollout controls
+MODE = os.getenv("MODE", "sync")  # sync | cleanup (removes the ATB Promo properties)
+TEST_PROFILE_ID = os.getenv("TEST_PROFILE_ID", "").strip()  # write ONLY this profile, no events read
+TEST_SUBTOTAL = os.getenv("TEST_SUBTOTAL", "").strip()  # subtotal to use for TEST_PROFILE_ID
+MAX_PROFILES = int(os.getenv("MAX_PROFILES", "0") or 0)  # 0 = no limit
+
 BULK_BATCH = 10_000  # Klaviyo bulk import max profiles per job
 CENT = Decimal("0.01")
 
@@ -76,6 +82,11 @@ def tier_for(subtotal: Decimal) -> dict:
         "next_tier": next_tier,
         "to_next": to_next,
     }
+
+
+def property_names() -> list[str]:
+    p = PROP_PREFIX
+    return [f"{p} Name", f"{p} Add-On Subtotal", f"{p} Tier", f"{p} Next Tier", f"{p} Updated At"]
 
 
 def to_properties(fields: dict, run_date: str) -> dict:
@@ -186,6 +197,17 @@ class Klaviyo:
         payload = {"data": {"type": "profile", "id": pid, "attributes": {"properties": props}}}
         self.request("PATCH", f"{API}/profiles/{pid}", data=json.dumps(payload))
 
+    def unset_properties(self, pid: str, names: list[str]) -> None:
+        payload = {
+            "data": {
+                "type": "profile",
+                "id": pid,
+                "attributes": {},
+                "meta": {"patch_properties": {"unset": names}},
+            }
+        }
+        self.request("PATCH", f"{API}/profiles/{pid}", data=json.dumps(payload))
+
 
 # --------------------------------------------------------------------------- run
 
@@ -210,19 +232,22 @@ def subtotal_from(props: dict) -> Decimal | None:
     return total
 
 
-def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    now = datetime.now(timezone.utc)
-    run_date = now.strftime("%Y-%m-%d")
-    since = now - timedelta(hours=LOOKBACK_HOURS)
+def build_rows(k: "Klaviyo", now: datetime, run_date: str, since: datetime):
+    """Return [(profile_id, properties)] for this run, or None if there's nothing to do."""
+    if TEST_PROFILE_ID:
+        if MODE == "sync" and not TEST_SUBTOTAL:
+            log.error("TEST_PROFILE_ID needs TEST_SUBTOTAL (e.g. 37.00) in sync mode")
+            return None
+        fields = tier_for(Decimal(TEST_SUBTOTAL or "0"))
+        log.info("Test profile only: %s, subtotal %s -> tier %s", TEST_PROFILE_ID, fields["subtotal"], fields["tier"])
+        return [(TEST_PROFILE_ID, to_properties(fields, run_date))]
 
-    k = Klaviyo(api_key())
     log.info("Pulling metric %s events since %s", METRIC_ID, since.isoformat())
     latest = latest_per_profile(k.events_since(since))
     log.info("%d profiles with an event", len(latest))
     if not latest:
         log.error("No events found. Has today's BigQuery sync run yet?")
-        return 1
+        return None
 
     rows, skipped = [], 0
     tier_counts: dict[int, int] = {}
@@ -236,6 +261,48 @@ def main() -> int:
         rows.append((pid, to_properties(fields, run_date)))
 
     log.info("Tier mix: %s | skipped (no subtotal): %d", dict(sorted(tier_counts.items())), skipped)
+    return rows
+
+
+def cleanup(k: "Klaviyo", pids: list[str]) -> int:
+    names = property_names()
+    if DRY_RUN:
+        log.info("DRY_RUN cleanup: would remove %s from %d profiles", names, len(pids))
+        return 0
+    failed = 0
+    for n, pid in enumerate(pids, 1):
+        try:
+            k.unset_properties(pid, names)
+        except RuntimeError as exc:
+            failed += 1
+            log.warning("Cleanup %s failed: %s", pid, exc)
+        if n % 1000 == 0:
+            log.info("Cleaned %d/%d", n, len(pids))
+    log.info("Cleanup done: %d profiles, %d failed", len(pids) - failed, failed)
+    return 1 if failed else 0
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    now = datetime.now(timezone.utc)
+    run_date = now.strftime("%Y-%m-%d")
+    since = now - timedelta(hours=LOOKBACK_HOURS)
+
+    log.info(
+        "MODE=%s DRY_RUN=%s TEST_PROFILE_ID=%s MAX_PROFILES=%s",
+        MODE, DRY_RUN, TEST_PROFILE_ID or "-", MAX_PROFILES or "no limit",
+    )
+    k = Klaviyo(api_key())
+    rows = build_rows(k, now, run_date, since)
+    if rows is None:
+        return 1
+
+    if MAX_PROFILES and len(rows) > MAX_PROFILES:
+        rows = sorted(rows)[:MAX_PROFILES]  # stable pick, so a rerun hits the same profiles
+        log.info("MAX_PROFILES: limited this run to %d profiles", len(rows))
+
+    if MODE == "cleanup":
+        return cleanup(k, [pid for pid, _ in rows])
 
     if DRY_RUN:
         with open(DRY_RUN_CSV, "w", newline="") as f:
