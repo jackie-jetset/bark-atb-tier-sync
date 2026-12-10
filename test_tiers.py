@@ -52,7 +52,7 @@ def test_properties_shape():
     assert props["ATB Promo Tier"] == 2
     assert "ATB Promo $ To Next Tier" not in props
     assert props["ATB Promo Add-On Subtotal"] == 37.0
-    assert props["ATB Promo Updated At"] == "2026-12-10"
+    assert props["ATB Promo Updated At"] == 20261210
 
 
 def test_max_profiles_and_test_profile(monkeypatch):

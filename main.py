@@ -98,7 +98,9 @@ def to_properties(fields: dict, run_date: str) -> dict:
         f"{p} Next Tier": fields["next_tier"],
         # The email calculates $ to next tier from the subtotal (floatadd/abs).
         # Templates should only show the personalised banner when this equals today.
-        f"{p} Updated At": run_date,
+        # Stored as a number (YYYYMMDD) so Klaviyo doesn't turn it into a date and
+        # shift it by timezone.
+        f"{p} Updated At": int(run_date.replace("-", "")),
     }
 
 

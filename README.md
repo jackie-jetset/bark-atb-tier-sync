@@ -12,7 +12,7 @@ Daily GitHub Actions job. It reads the `BigQuery: ATB E-commerce Upcoming Order`
 | `ATB Promo Next Tier` | 3 | blank at tier 3 |
 
 The email calculates the $ to the next tier from the subtotal, e.g. `{{ s|floatadd:-55|abs|floatformat:2 }}`.
-| `ATB Promo Updated At` | 2026-12-10 | Show the personalized banner only when this is today's date |
+| `ATB Promo Updated At` | 20261210 | Number (YYYYMMDD), so Klaviyo doesn't timezone-shift it. Show the personalized banner only when this is today |
 
 ## Config (env vars)
 
