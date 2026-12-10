@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Job output (contains Klaviyo profile IDs)
+dry_run_output.csv
+*.csv
+
+# Never commit credentials: keys live in Secret Manager
+.env
+*.key
+*credentials*.json
+*service-account*.json
